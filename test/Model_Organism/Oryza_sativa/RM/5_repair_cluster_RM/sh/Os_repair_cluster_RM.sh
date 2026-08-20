@@ -1,0 +1,55 @@
+#!/bin/bash
+#SBATCH --job-name=Os_RM_repair_cluster
+#SBATCH --partition=computer
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=16
+#SBATCH --output=%x_%j.out
+#SBATCH --error=%x_%j.err
+
+set -euo pipefail
+
+# --- Parameter settings ---
+
+# 1. Whole-genome file path (Oryza sativa)
+GENOME_INPUT="/data02/xiangyunpeng/Project/Biotools/RepLib_Builder/test/Model_Organism/Oryza_sativa/1_Genome/normalized/Oryza_sativa.fa"
+
+# 2. RLB library (repair_cluster : one of the 2x2 in the Stage-2 main figure)
+FINAL_LIBRARY="/data02/xiangyunpeng/Project/Biotools/RepLib_Builder/test/Model_Organism/Oryza_sativa/TE_lib/RLB/libs/repair_cluster/Os_repair_cluster.fa"
+
+# 3. Output directory path
+OUTPUT_DIR="/data02/xiangyunpeng/Project/Biotools/RepLib_Builder/test/Model_Organism/Oryza_sativa/RM/5_repair_cluster_RM/result"
+
+# 4. Number of parallel jobs (total cores used by RMBlast = 4 * 4 = 16, matching cpus-per-task)
+PARALLEL_JOBS=4
+
+# --- RepeatMasker command ---
+
+echo "=================================================="
+echo "Annotating the Oryza sativa genome with the repair_cluster library..."
+echo "Input genome: ${GENOME_INPUT}"
+echo "Custom library: ${FINAL_LIBRARY}"
+echo "Output directory: ${OUTPUT_DIR}"
+echo "Parallel jobs: ${PARALLEL_JOBS} (will use $((${PARALLEL_JOBS}*4)) CPU cores)"
+echo "=================================================="
+
+# Make sure the output directory exists
+mkdir -p "${OUTPUT_DIR}"
+
+RepeatMasker \
+  -engine ncbi \
+  -pa ${PARALLEL_JOBS} \
+  -lib "${FINAL_LIBRARY}" \
+  -s \
+  -gff \
+  -alignments \
+  -poly \
+  -html \
+  -xsmall \
+  -dir "${OUTPUT_DIR}" \
+  "${GENOME_INPUT}"
+
+echo "=================================================="
+echo "Oryza sativa (repair_cluster library): annotation complete"
+echo "Results saved in: ${OUTPUT_DIR}"
+echo "=================================================="

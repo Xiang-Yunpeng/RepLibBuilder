@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://doi.org/10.5281/zenodo.21473020"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.21473020.svg" alt="DOI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
-  <img src="https://img.shields.io/badge/version-v1.0.1-blue.svg" alt="Version v1.0.1">
+  <img src="https://img.shields.io/badge/version-v1.0.2-blue.svg" alt="Version v1.0.2">
 </p>
 
 RepLibBuilder (RLB) is a two-step bioinformatics pipeline that rescues, standardizes,
@@ -102,7 +102,7 @@ python RepLibBuilder.py build     -i <step1_combined_raw.fa> -o <out_dir> [optio
 Check the version at any time:
 
 ```bash
-python RepLibBuilder.py --version      # -> RepLibBuilder v1.0.1
+python RepLibBuilder.py --version      # -> RepLibBuilder v1.0.2
 python RepLibBuilder.py evaluate --help
 python RepLibBuilder.py build --help
 ```
@@ -187,6 +187,27 @@ python RepLibBuilder.py build \
 | `--repbase` | `FILE` | – | Path to a **raw Repbase FASTA export** (GIRI format; see [Configuring the public databases](#configuring-the-public-databases)). |
 | `--dfam_db` | `DIR` | – | Path to a **Dfam FamDB directory** — the folder holding the partition `*.h5` files (root `*.0.h5` required), **not** a single file. |
 | `--tax_id` | `ID` | – | NCBI Taxonomy ID. **Required whenever `--dfam_db` is used.** |
+| `--dfam_curation` | `MODE` | `curated` | Which Dfam families to extract: `curated` (DF records only), `uncurated` (DR records only), or `all`. |
+| `--dfam_keep_unknown` | – | off | Keep Dfam families whose normalized class is `Unknown`. |
+| `--dfam_keep_tmp` | – | off | Keep the intermediate EMBL export and the pre-filter FASTA in `01.public_db/Dfam/`. |
+
+> The three `--dfam_*` switches above only take effect when `--dfam_db` is given.
+>
+> **Choosing `--dfam_curation`.** Dfam curates only part of its holdings; the rest are
+> machine-generated `DR` families. For many lineages — most plant genomes among them — there
+> are **no curated families at all**, so the default `curated` mode returns just a handful of
+> root-level ancestral entries rather than an error. Check your taxon first with the bundled
+> toolkit and use `all` when the uncurated pool is the substantive one:
+>
+> ```bash
+> # curated only vs. everything, for Oryza sativa (4530)
+> python modules/famdb/famdb.py -i /path/to/Dfam lineage -adc -f totals 4530   # -> 0 lineage-specific
+> python modules/famdb/famdb.py -i /path/to/Dfam lineage -ad  -f totals 4530   # -> 1905 lineage-specific
+> ```
+>
+> Step 1 also warns on its own whenever `curated` mode retains fewer than 100 families and a
+> larger uncurated pool exists. The chosen mode and the resulting counts are recorded under
+> `Public_DB_Provenance` in `04.report/merge_stats.json`.
 
 **De novo prediction inputs**
 
@@ -212,8 +233,9 @@ At least one input (public **or** de novo) must be supplied.
 1. Builds the numbered output tree (`01.public_db` … `04.report`).
 2. Loads the shared TE dictionary.
 3. **Repbase** (if given): cleans, normalizes, and de-duplicates.
-4. **Dfam** (if given): extracts the curated lineage for `--tax_id` via the bundled `famdb`,
-   converts EMBL → FASTA, and drops Unknown-class families.
+4. **Dfam** (if given): extracts the lineage of `--tax_id` via the bundled `famdb` — curated
+   families only unless `--dfam_curation` says otherwise — converts EMBL → FASTA, and drops
+   Unknown-class families unless `--dfam_keep_unknown` is set.
 5. **De novo** libraries (if any): normalize headers → run TEsorter → diagnose/score/repair
    each sequence (see [Diagnostic tags & scoring](#diagnostic-tags--scoring)).
 6. Pools all standardized sequences into `03.merge_db/step1_combined_raw.fa`.
@@ -471,8 +493,15 @@ you pass `--repbase` / `--dfam_db` they must be set up as described here.
   - `gunzip` the downloaded `*.h5.gz` files and put them **all in one directory** — keep only a
     single Dfam export per directory.
 - **Point `--dfam_db` at that directory** (e.g. `--dfam_db /path/to/Dfam`) and pass `--tax_id`.
-  RepLibBuilder calls the bundled `famdb` toolkit to extract the curated families for the ancestors
-  and descendants of your taxon, converts them to FASTA, and drops Unknown-class entries.
+  RepLibBuilder calls the bundled `famdb` toolkit to extract the families for the ancestors and
+  descendants of your taxon, converts them to FASTA, and drops Unknown-class entries. By default
+  only **curated** families are taken; see `--dfam_curation` and `--dfam_keep_unknown` under
+  [Step 1 — `evaluate`](#step-1--evaluate). **Lineages with no curated families — most plant
+  genomes — need `--dfam_curation all`, otherwise this step contributes almost nothing.**
+- **A missing partition is silent.** `famdb` does not fail when the partition covering your clade
+  is absent; it simply returns the root-level ancestors it can reach, and the run completes
+  normally. Confirm your taxon resolves to a real count before relying on the output:
+  `python modules/famdb/famdb.py -i /path/to/Dfam lineage -ad -f totals <tax_id>`.
 - **Compatibility.** RepLibBuilder's bundled `famdb` reads **FamDB file-format version 2.x** — i.e.
   Dfam releases in the **3.x** series (Dfam 3.9 = FamDB format 2.0.0). This is the database
   **file-format** version, not the Dfam release number. **Dfam 4.0 (2026) is not supported**: it

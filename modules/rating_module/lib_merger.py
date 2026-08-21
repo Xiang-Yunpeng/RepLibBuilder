@@ -3,7 +3,7 @@ import json
 from utils.common import ensure_dir
 
 class RawLibraryMerger:
-    def __init__(self, inputs, output_dir, report_dir):
+    def __init__(self, inputs, output_dir, report_dir, provenance=None):
         """
         Initializes the pre-clustering merger for Step 1.
         Args:
@@ -11,8 +11,13 @@ class RawLibraryMerger:
                            {'repbase': path, 'dfam': path, 'hite': path, 'edta': path, 'rm2': path}
             output_dir (str): Path to '03.merge_db/'
             report_dir (str): Path to '04.report/' for dumping merge statistics
+            provenance (dict): Optional per-source extraction settings and counters
+                               (e.g. the Dfam curation mode), recorded verbatim in
+                               merge_stats.json so that a run's public-database
+                               scope stays reproducible from the report alone.
         """
         self.inputs = inputs
+        self.provenance = provenance or {}
         self.output_dir = ensure_dir(output_dir)
         self.report_dir = ensure_dir(report_dir)
         
@@ -34,6 +39,10 @@ class RawLibraryMerger:
             },
             'Total_Sequences': 0
         }
+
+        # Kept out of 'Public_DB': the HTML reporter renders one row per key there.
+        if self.provenance:
+            stats['Public_DB_Provenance'] = self.provenance
 
         with open(self.merged_raw, 'w') as fout:
             # 1. Process Public Databases

@@ -9,7 +9,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_MAPPING = os.path.join(BASE_DIR, 'modules', 'rating_module', 'te_mapping_rules.tsv')
 
 # Single source of truth for the software version.
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 
 # Import modules from the new rating_module directory
 from modules.rating_module.repbase_fixer import RepbaseFixer
@@ -26,9 +26,9 @@ from modules.build.cdhit_wrapper import CDHITWrapper
 
 def setup_parsers():
     parser = argparse.ArgumentParser(
-        description="""
+        description=f"""
 ==============================================================================
-RepLibBuilder v1.0.1: Automated Construction of Species-Specific Repeat Libraries
+RepLibBuilder v{__version__}: Automated Construction of Species-Specific Repeat Libraries
 ==============================================================================
 Two-Step Workflow:
   Step 1 (evaluate): Extract, standardize, diagnose, and merge public/denovo 
@@ -55,6 +55,22 @@ Two-Step Workflow:
     pub_group.add_argument('--repbase', metavar='FILE', help="Path to a Repbase FASTA export (raw GIRI format).")
     pub_group.add_argument('--dfam_db', metavar='DIR', help="Path to a Dfam FamDB directory (folder of partition .h5 files; root *.0.h5 required).")
     pub_group.add_argument('--tax_id', metavar='ID', help="NCBI Taxonomy ID (Required if --dfam_db is used).")
+    pub_group.add_argument('--dfam_curation', metavar='MODE', default='curated',
+                           choices=['curated', 'uncurated', 'all'],
+                           help="Which Dfam families to extract for --tax_id (Default: curated).\n"
+                                "  curated   : manually curated families only (DF records).\n"
+                                "  uncurated : machine-generated families only (DR records).\n"
+                                "  all       : both.\n"
+                                "Lineages whose Dfam records are largely uncurated (most plant\n"
+                                "genomes) yield only a handful of root-level ancestral entries\n"
+                                "under 'curated'; use 'all' for those.")
+    pub_group.add_argument('--dfam_keep_unknown', action='store_true',
+                           help="Keep Dfam families whose normalized class is Unknown.\n"
+                                "Discarded by default: public-database entries bypass the\n"
+                                "diagnostic step and would enter the final library unclassified.")
+    pub_group.add_argument('--dfam_keep_tmp', action='store_true',
+                           help="Keep the intermediate Dfam EMBL export and the pre-filter FASTA\n"
+                                "in 01.public_db/Dfam/ so that discarded families can be reviewed.")
 
     # De novo DBs
     denovo_group = parser_eval.add_argument_group('De Novo Prediction Inputs')
@@ -157,6 +173,7 @@ def run_evaluate(args):
     """Executes Step 1 pipeline."""
     dirs = create_evaluate_directory_tree(args.out_dir)
     merged_inputs = {}
+    provenance = {}
 
     print(f"=== RepLibBuilder v{__version__} (Step 1: Evaluate) Started ===")
 
@@ -176,8 +193,12 @@ def run_evaluate(args):
             print("[Error] Dfam is enabled but missing --tax_id configuration.")
             sys.exit(1)
         print("\n>>> Processing Dfam...")
-        fetcher = DfamFetcher(args.dfam_db, args.tax_id, None, dirs['pub_dfam'], te_dict)
+        fetcher = DfamFetcher(args.dfam_db, args.tax_id, None, dirs['pub_dfam'], te_dict,
+                              curation=args.dfam_curation,
+                              keep_unknown=args.dfam_keep_unknown,
+                              keep_tmp=args.dfam_keep_tmp)
         merged_inputs['dfam'] = fetcher.run()
+        provenance['Dfam'] = fetcher.stats
 
     # 2. Process De Novo Databases
     if args.hite or args.edta or args.rm2:
@@ -190,15 +211,16 @@ def run_evaluate(args):
     # 3. Merge raw data and 4. Generate Report
     if merged_inputs:
         print("\n>>> Pooling standard libraries...")
-        merger = RawLibraryMerger(merged_inputs, dirs['merge_db'], dirs['report'])
+        merger = RawLibraryMerger(merged_inputs, dirs['merge_db'], dirs['report'],
+                                  provenance=provenance)
         merger.run()
 
         print("\n>>> Generating Interactive HTML Report...")
         eval_json_path = os.path.join(dirs['report'], "evaluation_report.json")
         merge_json_path = os.path.join(dirs['report'], "merge_stats.json")
         out_html_path = os.path.join(dirs['report'], "evaluation_report.html")
-        
-        generate_html(eval_json_path, merge_json_path, out_html_path)
+
+        generate_html(eval_json_path, merge_json_path, out_html_path, version=__version__)
 
     else:
         print("[Error] No valid inputs provided to process.")

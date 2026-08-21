@@ -1,11 +1,20 @@
 import os
 import sys
 import re
+import subprocess
 from utils.common import run_command, check_file, ensure_dir
 from .normalizer import format_te_label
 
 class DfamFetcher:
-    def __init__(self, dfam_db, tax_id, build_rm_path, output_dir, te_dict):
+    # famdb 'families' flags selecting which record set to export.
+    CURATION_FLAGS = {"curated": " --curated", "uncurated": " --uncurated", "all": ""}
+
+    # Below this many retained families, 'curated' mode is probed for a possibly
+    # much larger uncurated pool and a warning is emitted (see _warn_if_sparse).
+    SPARSE_THRESHOLD = 100
+
+    def __init__(self, dfam_db, tax_id, build_rm_path, output_dir, te_dict,
+                 curation="curated", keep_unknown=False, keep_tmp=False):
         """
         Args:
             dfam_db (str): Path to Dfam database file (h5).
@@ -16,11 +25,33 @@ class DfamFetcher:
                                     Dfam Type/SubType labels through the same gate
                                     as every other source (identity mapping for
                                     canonical Dfam labels).
+            curation (str): Which Dfam record set to export: 'curated' (DF records
+                            only, the default and the historical behaviour),
+                            'uncurated' (DR records only) or 'all'.
+            keep_unknown (bool): Keep families whose normalized class is Unknown.
+                                 False (default) reproduces the historical filter.
+            keep_tmp (bool): Keep the intermediate EMBL export and the pre-filter
+                             FASTA so that discarded families can be reviewed.
         """
         self.dfam_db = dfam_db
         self.tax_id = str(tax_id)
         self.te_dict = te_dict
-        
+
+        if curation not in self.CURATION_FLAGS:
+            raise ValueError(
+                f"Invalid Dfam curation mode: {curation!r} "
+                f"(expected one of {', '.join(sorted(self.CURATION_FLAGS))})"
+            )
+        self.curation = curation
+        self.keep_unknown = bool(keep_unknown)
+        self.keep_tmp = bool(keep_tmp)
+
+        # Provenance counters, exposed through .stats for the Step 1 report.
+        self.n_records = 0            # EMBL records successfully parsed
+        self.n_written = 0            # families written to the output FASTA
+        self.n_dropped = 0            # families dropped because their class is Unknown
+        self.uncurated_available = None
+
         # Dynamically resolve the internal famdb.py path
         current_module_dir = os.path.dirname(os.path.abspath(__file__))
         parent_module_dir = os.path.dirname(current_module_dir)
@@ -34,14 +65,27 @@ class DfamFetcher:
         self.temp_embl = os.path.join(self.output_dir, "temp_Dfam.embl")
         self.temp_raw_fa = os.path.join(self.output_dir, "temp_Dfam_raw.fa")
 
-    def _embl_to_fasta(self, embl_file, fasta_file):
+    def _embl_to_fasta(self, embl_file, fasta_file, raw_fasta_file=None):
         """
         100% Python port of RepeatMasker's buildRMLibFromEMBL.pl.
         Pixel-perfect output matching the original Perl script, with Dfam_ prefix added.
+
+        Families whose normalized class is Unknown are filtered out here unless
+        self.keep_unknown is set. When raw_fasta_file is given, every parsed
+        family is additionally written there before filtering, so that the
+        discarded records remain reviewable.
         """
+        f_raw = open(raw_fasta_file, 'w') if raw_fasta_file else None
+        try:
+            self.__embl_to_fasta(embl_file, fasta_file, f_raw)
+        finally:
+            if f_raw:
+                f_raw.close()
+
+    def __embl_to_fasta(self, embl_file, fasta_file, f_raw):
         with open(embl_file, 'r') as f_in, open(fasta_file, 'w') as f_out:
             record_lines = []
-            
+
             def process_record(lines):
                 if not lines: return
                 
@@ -126,8 +170,28 @@ class DfamFetcher:
                 norm_class, norm_superfam = self.te_dict.normalize(
                     "Dfam", raw_label if raw_label else "Unknown"
                 )
-                type_str = f"#{format_te_label(norm_class, norm_superfam)}"
-                    
+                te_label = format_te_label(norm_class, norm_superfam)
+                type_str = f"#{te_label}"
+
+                # 1b. Class-level Unknown gate. A family is discarded when its
+                #     CLASS is Unknown -- that is "Unknown" or "Unknown/<subtype>".
+                #     "<Class>/Unknown" is a known class with an undetermined
+                #     superfamily and is always kept. This reproduces the criterion
+                #     of the external awk filter this gate replaces, while also
+                #     discarding the record's derived #buffer sequences instead of
+                #     leaving them behind as orphans.
+                self.n_records += 1
+                keep = self.keep_unknown or not te_label.startswith("Unknown")
+                if keep:
+                    self.n_written += 1
+                else:
+                    self.n_dropped += 1
+                targets = [f_out] if keep else []
+                if f_raw is not None:
+                    targets.append(f_raw)
+                if not targets:
+                    return
+
                 # 2. Recreate Perl's Species logic (Includes trailing space per item)
                 species_str = ""
                 for sp in rm_species_list:
@@ -150,11 +214,13 @@ class DfamFetcher:
                         
                     # Pixel-perfect Perl string interpolation recreation:
                     header_line = f">{header_id}{h_type} {h_species} {h_stages} {h_desc}"
-                    f_out.write(header_line + "\n")
-                    
+                    for fh in targets:
+                        fh.write(header_line + "\n")
+
                     # Wrap sequence at 50 base pairs
                     for i in range(0, len(sequence), 50):
-                        f_out.write(sequence[i:i+50] + "\n")
+                        for fh in targets:
+                            fh.write(sequence[i:i+50] + "\n")
                 
                 # Write standard sequence
                 write_fasta(rm_id, type_str, species_str, stage_str, rm_desc, full_seq)
@@ -201,29 +267,93 @@ class DfamFetcher:
             if record_lines:
                 process_record(record_lines)
 
+    @property
+    def stats(self):
+        """Provenance of this extraction, folded into 04.report/merge_stats.json."""
+        return {
+            'curation': self.curation,
+            'keep_unknown': self.keep_unknown,
+            'families_parsed': self.n_records,
+            'dropped_unknown_class': self.n_dropped,
+            'families_kept': self.n_written,
+            'uncurated_available': self.uncurated_available,
+        }
+
+    def _count_uncurated(self):
+        """
+        Return the number of uncurated lineage-specific families famdb holds for
+        this TaxID, or None if the probe could not be completed. Never fatal:
+        this is diagnostic output only.
+        """
+        cmd = [self.famdb_python, self.famdb_path, "-i", self.dfam_db,
+               "lineage", "-a", "-d", "-u", "-f", "totals", self.tax_id]
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+        except Exception:
+            return None
+        if proc.returncode != 0:
+            return None
+        match = re.search(r"(\d+)\s+lineage-specific entries", proc.stdout)
+        return int(match.group(1)) if match else None
+
+    def _warn_if_sparse(self):
+        """
+        Guard against a silent near-empty Dfam contribution. Many lineages
+        (most plant genomes among them) hold no curated families at all, in
+        which case the default 'curated' mode yields only a handful of
+        root-level ancestral entries without any error being raised.
+        """
+        if self.curation != "curated" or self.n_written >= self.SPARSE_THRESHOLD:
+            return
+
+        print(f"\n[Warning] Only {self.n_written} Dfam families were retained for TaxID "
+              f"{self.tax_id} in 'curated' mode.")
+        self.uncurated_available = self._count_uncurated()
+
+        if self.uncurated_available is None:
+            print("[Warning] Could not probe the uncurated family count. Verify that the "
+                  "FamDB partition covering this lineage is present in --dfam_db.")
+        elif self.uncurated_available > self.n_written:
+            print(f"[Warning] Dfam holds {self.uncurated_available} uncurated (DR) families "
+                  f"for this lineage. Re-run with --dfam_curation all (or uncurated) to "
+                  f"include them.")
+        else:
+            print("[Warning] Dfam holds no uncurated families for this lineage either. The "
+                  "low count is expected unless a FamDB partition is missing.")
+
     def run(self):
         """Execute extraction, conversion, and cleaning process"""
         print(f"\n[Module: DfamFetcher] Processing TaxID: {self.tax_id}")
         print(f"Using Python: {self.famdb_python}")
         print(f"Using Internal FamDB: {self.famdb_path}")
+        print(f"Curation mode: {self.curation} | Keep Unknown-class families: {self.keep_unknown}")
 
-        cmd_famdb = f"{self.famdb_python} {self.famdb_path} -i {self.dfam_db} families -f embl --curated -ad {self.tax_id} > {self.temp_embl}"
-        
+        cmd_famdb = (f"{self.famdb_python} {self.famdb_path} -i {self.dfam_db} families "
+                     f"-f embl{self.CURATION_FLAGS[self.curation]} -ad {self.tax_id} "
+                     f"> {self.temp_embl}")
+
         run_command(cmd_famdb, shell=True, description=f"Extracting EMBL data from Dfam")
 
         if not os.path.exists(self.temp_embl) or os.path.getsize(self.temp_embl) == 0:
-            raise FileNotFoundError(f"famdb failed to generate valid data. Please check if TaxID {self.tax_id} exists in your Dfam database.")
+            raise FileNotFoundError(
+                f"famdb returned no families for TaxID {self.tax_id} in "
+                f"'{self.curation}' mode. Check that the TaxID exists in your Dfam "
+                f"database and that the FamDB partition covering it is present."
+            )
 
         print(f"==> Converting EMBL to FASTA (Internal Python Parser)...")
-        self._embl_to_fasta(self.temp_embl, self.temp_raw_fa)
+        raw_fa = self.temp_raw_fa if self.keep_tmp else None
+        self._embl_to_fasta(self.temp_embl, self.output_fasta, raw_fa)
 
-        awk_filter = r"""awk 'BEGIN{RS=">";ORS=""} NR>1 { if ($1 !~ /#Unknown/) { print ">"$0 } }'"""
-        
-        cmd_clean = f"{awk_filter} {self.temp_raw_fa} > {self.output_fasta}"
-        run_command(cmd_clean, shell=True, description="Removing Unknown sequences from Dfam")
+        print(f"==> Families parsed: {self.n_records} | dropped (Unknown class): "
+              f"{self.n_dropped} | kept: {self.n_written}")
 
-        if os.path.exists(self.temp_embl): os.remove(self.temp_embl)
-        if os.path.exists(self.temp_raw_fa): os.remove(self.temp_raw_fa)
+        self._warn_if_sparse()
+
+        if self.keep_tmp:
+            print(f"==> Intermediate files kept: {self.temp_embl}, {self.temp_raw_fa}")
+        elif os.path.exists(self.temp_embl):
+            os.remove(self.temp_embl)
 
         print(f"Dfam data extraction completed: {self.output_fasta}")
         return self.output_fasta

@@ -78,12 +78,16 @@ comparative/evolutionary analysis.
     <b>The RepLibBuilder workflow.</b>
     <b>Step 1 &middot; <code>evaluate</code></b> — public databases <b>(a)</b> and <i>de novo</i>
     libraries <b>(b)</b> are header-normalized <b>(c)</b> through a shared TE-label mapping
-    dictionary, carried as separate public <b>(d)</b> and <i>de novo</i> <b>(e)</b> tracks, then
-    merged <b>(f)</b> into a raw TE library. A self-contained interactive HTML report acts as a
-    human review gate <b>(g)</b>.
+    dictionary. Curated public entries pass straight through <b>(d)</b>, while <i>de novo</i>
+    entries are diagnosed and repaired against TEsorter protein-domain evidence <b>(e)</b> —
+    agreement is scored, and a sequence is never penalised for evidence the domain search
+    simply cannot provide. Both tracks are merged <b>(f)</b> into a raw TE library, and a
+    self-contained interactive HTML report acts as a human review gate <b>(g)</b>.
     <b>Step 2 &middot; <code>build</code></b> — the raw library is filtered by diagnostic tag,
-    database &amp; class, and length <b>(h)</b>, then stratified-clustered across the eight TE
-    superfamilies <b>(i)</b> to yield the final, non-redundant library <b>(j)</b>.
+    database &amp; class, and length <b>(h)</b>, then stratified-clustered within each of the
+    eight TE classes <b>(i)</b> to yield the final, non-redundant library <b>(j)</b>. Every
+    sequence in that library carries its source, confidence tag, original ID and
+    class/superfamily in the header <b>(k)</b>.
   </sub>
 </p>
 

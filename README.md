@@ -71,22 +71,20 @@ the Repbase labels `Hero` to `LINE/R2-Hero` and `Mariner/Tc1` to `DNA/TcMar`.
 ## How it works
 
 <p align="center">
-  <img src="docs/img/RLB_workflow.png" alt="RepLibBuilder workflow — Step 1 evaluate/standardize and Step 2 build" width="900">
+  <a href="docs/img/RLB_workflow.pdf"><img src="docs/img/RLB_workflow.png" alt="RepLibBuilder workflow showing how public and de novo repeat libraries are standardized, diagnosed, filtered and clustered" width="900"></a>
 </p>
 
 <p align="center">
   <sub>
-    <b>The RepLibBuilder workflow with default curated Dfam input.</b>
-    <b>Step 1 &middot; <code>evaluate</code></b> — public databases <b>(a)</b> and <i>de novo</i>
-    libraries <b>(b)</b> are header-normalized <b>(c)</b> through a shared TE-label mapping
-    dictionary. Repbase and curated Dfam entries pass straight through <b>(d)</b>, while <i>de novo</i>
-    and retained uncurated Dfam primary entries undergo diagnosis using TEsorter
-    classifications <b>(e)</b>. Both streams are merged <b>(f)</b> into a TE library.
-    The interactive report summarizes the results <b>(g)</b>.
-    <b>Step 2 &middot; <code>build</code></b> — the raw library is filtered by diagnostic tag,
-    database &amp; class, and length <b>(h)</b>, then stratified-clustered within each of the
-    eight TE classes <b>(i)</b> to produce the final library <b>(j)</b>. Headers record the source, ID and
-    classification, with a diagnostic tag for records that underwent diagnosis <b>(k)</b>.
+    <b>Step 1 &middot; <code>evaluate</code>.</b> Public and <i>de novo</i> libraries <b>(a, b)</b>
+    share a TE-label mapping dictionary <b>(c)</b>. Repbase and Dfam entries that bypass diagnosis
+    follow the standardization branch <b>(d)</b>. The diagnosis and repair branch <b>(e)</b> uses
+    TEsorter evidence for <i>de novo</i> libraries and, by default, for uncurated Dfam primary
+    entries when included. The merged library <b>(f)</b> is summarized in a report for review
+    <b>(g)</b>, shown here for zebrafish.
+    <b>Step 2 &middot; <code>build</code>.</b> Filtering <b>(h)</b> and clustering within TE classes
+    <b>(i)</b> produce the final library <b>(j)</b>. Example headers <b>(k)</b> show the source,
+    original ID, classification and, for diagnosed entries, diagnostic tag.
   </sub>
 </p>
 

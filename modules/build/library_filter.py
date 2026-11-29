@@ -1,6 +1,7 @@
 import os
 import sys
 import argparse
+import re
 
 # Dynamically import TEDictionary from step 1
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -97,45 +98,96 @@ class LibraryFilter:
         # Handle software containing tags
         if software in ['RM2', 'EDTA', 'HiTE'] and len(parts) > 1:
             tag = parts[1].split('_', 1)[0]  # Extracts Confirmed, Unverified, etc.
+        elif software == 'Dfam':
+            # Public family names may contain underscores/tag words. Only the
+            # accession-based headers generated for diagnosed DR entries qualify.
+            match = re.fullmatch(
+                r'Dfam_(Confirmed|Corrected|Recovered|Exempted|Unverified)_DR[0-9]+'
+                r'(?:_buffer_(?:full|[0-9]+_[0-9]+))?', id_part)
+            if match:
+                tag = match.group(1)
                 
         # Utilize TEDictionary to translate complex IDs (e.g., MITE/DTC -> DNA)
         norm_class, _ = self.te_dict.normalize(software, raw_class)
         
         return software, tag, norm_class.lower()
 
+    @staticmethod
+    def _dfam_diagnostic_record(header):
+        """Return accession, tag and buffer status only for generated DR IDs."""
+        token = header[1:].split()[0]
+        identifier, separator, label = token.partition('#')
+        match = re.fullmatch(
+            r'Dfam_(Confirmed|Corrected|Recovered|Exempted|Unverified)_(DR[0-9]+)'
+            r'(_buffer_(?:full|[0-9]+_[0-9]+))?', identifier)
+        if not match:
+            return None
+        tag, accession, buffer_suffix = match.groups()
+        is_buffer = buffer_suffix is not None
+        if not separator or not label or (is_buffer != (label == 'buffer')):
+            raise ValueError(f"Invalid diagnosed Dfam family/buffer classification: {token}")
+        return accession, tag, is_buffer
+
+    def _filter_reason(self, header, seq_len):
+        """Apply the established tag, source/class and length cascade."""
+        software, tag, norm_class = self._parse_header(header)
+        if tag and tag in self.drop_tags:
+            return 'Filtered_by_Tag'
+        if software in self.drop_db_class and norm_class in self.drop_db_class[software]:
+            return 'Filtered_by_DB'
+        if software in self.length_limits and norm_class in self.length_limits[software]:
+            limits = self.length_limits[software][norm_class]
+            if 'max' in limits and seq_len > limits['max']:
+                return 'Filtered_by_Length'
+            if 'min' in limits and seq_len < limits['min']:
+                return 'Filtered_by_Length'
+        return None
+
+    def _dfam_parent_decisions(self):
+        # Validate all new parent/buffer relationships before opening the output.
+        # Only compact identifiers and decisions persist between the two passes.
+        parents = {}
+        buffers = {}
+        for header, seq in self._read_fasta_generator():
+            identity = self._dfam_diagnostic_record(header)
+            if identity is None:
+                continue
+            accession, tag, is_buffer = identity
+            if is_buffer:
+                identifier = header[1:].split()[0].split('#', 1)[0]
+                if identifier in buffers:
+                    raise ValueError(f"Duplicate diagnosed Dfam buffer ID: {identifier}")
+                buffers[identifier] = (accession, tag)
+            else:
+                if accession in parents:
+                    raise ValueError(f"Duplicate diagnosed Dfam parent accession: {accession}")
+                parents[accession] = (tag, self._filter_reason(header, len(seq)))
+        for identifier, (accession, tag) in buffers.items():
+            if accession not in parents:
+                raise ValueError(f"Dfam buffer has no diagnosed parent: {identifier}")
+            if parents[accession][0] != tag:
+                raise ValueError(f"Dfam buffer tag disagrees with its parent: {identifier}")
+        if parents or buffers:
+            self.stats['Filtered_by_Parent'] = 0
+        return parents
+
     def run(self):
-        """Executes the filtering cascade."""
+        """Filter families and let diagnosed Dfam buffers inherit parent removal."""
         print(f"\n[Module: LibraryFilter] Initializing...")
-        
+        parents = self._dfam_parent_decisions()
         with open(self.output_fasta, 'w') as fout:
             for header, seq in self._read_fasta_generator():
                 self.stats['Total'] += 1
-                seq_len = len(seq)
-                software, tag, norm_class = self._parse_header(header)
-                
-                # --- Condition 1: Tag Filtering ---
-                if tag and tag in self.drop_tags:
-                    self.stats['Filtered_by_Tag'] += 1
+                identity = self._dfam_diagnostic_record(header)
+                if identity is not None and identity[2] and parents[identity[0]][1]:
+                    self.stats['Filtered_by_Parent'] += 1
                     continue
-                    
-                # --- Condition 2: DB + Class Filtering ---
-                if software in self.drop_db_class and norm_class in self.drop_db_class[software]:
-                    self.stats['Filtered_by_DB'] += 1
+                reason = self._filter_reason(header, len(seq))
+                if reason:
+                    self.stats[reason] += 1
                     continue
-                    
-                # --- Condition 3: Length Filtering ---
-                if software in self.length_limits and norm_class in self.length_limits[software]:
-                    limits = self.length_limits[software][norm_class]
-                    if 'max' in limits and seq_len > limits['max']:
-                        self.stats['Filtered_by_Length'] += 1
-                        continue
-                    if 'min' in limits and seq_len < limits['min']:
-                        self.stats['Filtered_by_Length'] += 1
-                        continue
-
-                # Passed all filters - Write output elegantly formatted
                 fout.write(f"{header}\n")
-                for i in range(0, seq_len, 50):
+                for i in range(0, len(seq), 50):
                     fout.write(seq[i:i+50] + "\n")
                 self.stats['Passed'] += 1
 
@@ -145,6 +197,8 @@ class LibraryFilter:
         print(f"  Filtered by Tag       : {self.stats['Filtered_by_Tag']:,}")
         print(f"  Filtered by DB/Class  : {self.stats['Filtered_by_DB']:,}")
         print(f"  Filtered by Length    : {self.stats['Filtered_by_Length']:,}")
+        if 'Filtered_by_Parent' in self.stats:
+            print(f"  Filtered with Parent  : {self.stats['Filtered_by_Parent']:,}")
         print(f"  Passed & Saved        : {self.stats['Passed']:,}")
         print("-" * 50)
         print(f"Filtered library saved to: {self.output_fasta}\n")

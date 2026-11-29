@@ -171,7 +171,7 @@ Repbase	(?i)^Lokiretrovirus.*	LTR	ERV	Repbase_Loki_to_ERV
 Repbase	(?i)^Loki.*	LTR	Gypsy	Repbase_Loki_family_to_Gypsy
 Repbase	(?i)^Caulimoviridae.*	LTR	Caulimovirus	Repbase_Caulimo
 Repbase	(?i)^MaLR.*	LTR	ERVL-MaLR	Repbase_MaLR_to_ERVL_MaLR
-Repbase	(?i)^Hero.*	LTR	Gypsy	Repbase_Hero_to_Gypsy
+Repbase	(?i)^Hero.*	LINE	R2-Hero	Repbase_Hero_to_R2_Hero
 # v5.3.3: Disambiguate Neptune-LTR (LTR/Gypsy) vs Neptune (PLE/Neptune)
 Repbase	(?i)^Neptune-LTR.*	LTR	Gypsy	Repbase_Neptune_LTR_to_Gypsy
 Repbase	(?i)^Neptune.*	PLE	Neptune	Repbase_Neptune_default_to_PLE_Neptune
@@ -269,8 +269,8 @@ Repbase	(?i)^short interspersed element.*	SINE	Unknown	Repbase_SINE_long_form
 Repbase	(?i)^hAT.*	DNA	hAT	Repbase_hAT_main
 Repbase	(?i)^HAT[ _-].*	DNA	hAT	Repbase_HAT_variant
 Repbase	(?i)^Charlie.*	DNA	hAT-Charlie	Repbase_Charlie_to_hAT_Charlie
-Repbase	(?i)^Mariner/Tc1.*	DNA	TcMar-Mariner	Repbase_Mariner_Tc1_to_TcMar_Mariner
-Repbase	(?i)^mariner/Tc1.*	DNA	TcMar-Mariner	Repbase_mariner_Tc1_lower
+Repbase	(?i)^Mariner/Tc1.*	DNA	TcMar	Repbase_Mariner_Tc1_to_TcMar
+Repbase	(?i)^mariner/Tc1.*	DNA	TcMar	Repbase_mariner_Tc1_lower_to_TcMar
 Repbase	(?i)^Mariner.*	DNA	TcMar-Mariner	Repbase_Mariner_to_TcMar_Mariner
 Repbase	(?i)^Tc1.*	DNA	TcMar-Tc1	Repbase_Tc1_to_TcMar_Tc1
 Repbase	(?i)^Tc2.*	DNA	TcMar-Tc2	Repbase_Tc2_to_TcMar_Tc2

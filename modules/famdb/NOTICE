@@ -24,6 +24,7 @@ Trimmed for distribution
 The following were removed because they are NOT needed for the query/`families`
 path RepLibBuilder uses (they are inputs only for *building* a FamDB file):
 
+    - Supplemental.embl (build-only supplemental sequence library)
     - RepeatPeps.lib   (~18 MB RepeatMasker peptide library)
     - the upstream .git history
 

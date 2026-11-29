@@ -1,5 +1,6 @@
 import os
 import json
+import re
 from utils.common import ensure_dir
 
 class RawLibraryMerger:
@@ -8,7 +9,8 @@ class RawLibraryMerger:
         Initializes the pre-clustering merger for Step 1.
         Args:
             inputs (dict): Dictionary containing paths to processed fasta files:
-                           {'repbase': path, 'dfam': path, 'hite': path, 'edta': path, 'rm2': path}
+                           Old source keys plus optional 'dfam_uncurated'
+                           (diagnosed families) and 'dfam_buffers' (derived records).
             output_dir (str): Path to '03.merge_db/'
             report_dir (str): Path to '04.report/' for dumping merge statistics
             provenance (dict): Optional per-source extraction settings and counters
@@ -40,6 +42,20 @@ class RawLibraryMerger:
             'Total_Sequences': 0
         }
 
+        source_totals = {name: 0 for name in ('Repbase', 'Dfam', 'HiTE', 'EDTA', 'RM2')}
+        diagnosed_path = self.inputs.get('dfam_uncurated')
+        buffers_path = self.inputs.get('dfam_buffers')
+        has_dfam_diagnosis = bool(diagnosed_path or buffers_path)
+        if diagnosed_path:
+            if not os.path.isfile(diagnosed_path):
+                raise ValueError(f"Diagnosed Dfam input does not exist: {diagnosed_path}")
+            stats['Diagnosed_DB'] = {'Dfam': dict.fromkeys(
+                ('Confirmed', 'Corrected', 'Recovered', 'Exempted', 'Unverified'), 0)}
+        if buffers_path:
+            if not os.path.isfile(buffers_path):
+                raise ValueError(f"Derived Dfam input does not exist: {buffers_path}")
+            stats['Derived_DB'] = {'Dfam': 0}
+
         # Kept out of 'Public_DB': the HTML reporter renders one row per key there.
         if self.provenance:
             stats['Public_DB_Provenance'] = self.provenance
@@ -57,6 +73,7 @@ class RawLibraryMerger:
                             if line.startswith(">"):
                                 count += 1
                     stats['Public_DB'][pub.capitalize()] = count
+                    source_totals[pub.capitalize()] += count
                     stats['Total_Sequences'] += count
 
             # 2. Process Denovo Databases
@@ -72,6 +89,7 @@ class RawLibraryMerger:
                             fout.write(line)
                             if line.startswith(">"):
                                 stats['Total_Sequences'] += 1
+                                source_totals[db_name] += 1
                                 
                                 # Expected header format: >Software_Tag_ID#Class/Superfamily
                                 # Example: >RM2_Confirmed_rnd-5...
@@ -82,6 +100,56 @@ class RawLibraryMerger:
                                     tag = parts[1]
                                     if tag in stats['Denovo_DB'][db_name]:
                                         stats['Denovo_DB'][db_name][tag] += 1
+
+            # Dfam remains a public source even when its uncurated families
+            # share the de novo diagnosis engine. Derived buffers are not families.
+            parents = {}
+            if diagnosed_path:
+                with open(diagnosed_path, 'r') as fin:
+                    for line in fin:
+                        if line.startswith('>'):
+                            token = line[1:].split()[0]
+                            identifier, separator, label = token.partition('#')
+                            match = re.fullmatch(
+                                r'Dfam_(Confirmed|Corrected|Recovered|Exempted|Unverified)_(DR[0-9]+)',
+                                identifier)
+                            if not match or not separator or label == 'buffer':
+                                raise ValueError(f"Invalid diagnosed Dfam family header: {line.strip()}")
+                            tag, accession = match.groups()
+                            if accession in parents:
+                                raise ValueError(f"Duplicate diagnosed Dfam accession: {accession}")
+                            parents[accession] = tag
+                            stats['Diagnosed_DB']['Dfam'][tag] += 1
+                            stats['Total_Sequences'] += 1
+                            source_totals['Dfam'] += 1
+                        fout.write(line)
+            if buffers_path:
+                seen_buffers = set()
+                with open(buffers_path, 'r') as fin:
+                    for line in fin:
+                        if line.startswith('>'):
+                            token = line[1:].split()[0]
+                            identifier, separator, label = token.partition('#')
+                            match = re.fullmatch(
+                                r'Dfam_(Confirmed|Corrected|Recovered|Exempted|Unverified)_(DR[0-9]+)_buffer_(?:full|[0-9]+_[0-9]+)',
+                                identifier)
+                            if not match or not separator or label != 'buffer':
+                                raise ValueError(f"Invalid derived Dfam buffer header: {line.strip()}")
+                            tag, accession = match.groups()
+                            if parents.get(accession) != tag:
+                                raise ValueError(f"Dfam buffer has no matching diagnosed parent/tag: {identifier}")
+                            if identifier in seen_buffers:
+                                raise ValueError(f"Duplicate derived Dfam buffer ID: {identifier}")
+                            seen_buffers.add(identifier)
+                            stats['Derived_DB']['Dfam'] += 1
+                            stats['Total_Sequences'] += 1
+                            source_totals['Dfam'] += 1
+                        fout.write(line)
+
+        if has_dfam_diagnosis:
+            stats['Source_Totals'] = source_totals
+            if sum(source_totals.values()) != stats['Total_Sequences']:
+                raise ValueError('Merged source counts do not match the pooled sequence count')
 
         # Dump merge statistics to JSON for the HTML reporter
         with open(self.stats_json, 'w') as f:

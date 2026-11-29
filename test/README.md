@@ -1,9 +1,9 @@
 # Analysis scripts for the RepLibBuilder manuscript
 
-Every figure, supplementary figure and supplementary table in the RepLibBuilder
-paper was produced by the scripts in this directory. Nothing here is part of the
-tool itself — RepLibBuilder lives in the repository root; this is the record of
-the experiments run with it.
+These scripts accompany the manuscript analyses archived with RepLibBuilder
+v1.0.2. The experiments and figure numbering described below refer to that
+version. The four-species RLB5 revision benchmark used the working source snapshot
+identified by development commit `da4c4c6`. This directory contains the earlier analysis scripts.
 
 Only code is kept here. Data products (RepeatMasker output, genome masks,
 intermediate tables, figures) are not committed; see

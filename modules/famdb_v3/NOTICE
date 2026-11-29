@@ -1,0 +1,41 @@
+Vendored third-party component: FamDB 3.0.0
+==========================================
+
+Upstream: https://github.com/Dfam-consortium/FamDB
+Release: https://github.com/Dfam-consortium/FamDB/releases/tag/3.0.0
+Commit: 630f0d7881d021e70d7fcfeaac820eaa79a787fb
+Vendored on: 2026-10-22
+License: CC0 1.0 Universal (public-domain dedication)
+         https://creativecommons.org/publicdomain/zero/1.0/
+
+The files listed in UPSTREAM_SHA256SUMS are unmodified copies from the
+pinned upstream commit. The original authors and license notices remain
+in famdb.py. This component is separate from the existing FamDB 2.0.5
+in ../famdb/; that directory has not been replaced.
+
+Distribution scope
+------------------
+This directory contains the five Python modules required for querying
+pre-built FamDB v3 databases, upstream README/CHANGELOG, and the upstream
+requirements declaration. It does not include database files, RepeatPeps,
+Supplemental.embl, upstream tests, administrative/download utilities,
+local configuration, or upstream Git history. This is a query-only bundle;
+upstream database-building and administrative workflows are not supported
+by this trimmed distribution. Always pass the database directory via -i.
+
+Integration with RepLibBuilder
+------------------------------
+RepLibBuilder selects the reader from the FamDB file format stored in the
+HDF5 metadata. Extraction, label standardization and optional diagnosis of
+uncurated Dfam records are configured by RepLibBuilder outside the upstream
+reader. The five upstream Python modules are unmodified.
+
+Database compatibility
+----------------------
+FamDB 2.0.5 in ../famdb/ reads format 2.x (the existing Dfam 3.9 data).
+FamDB 3.0.0 here reads format 3.x (Dfam 4.0); it does not read format 2.x.
+The selector uses HDF5 metadata for format selection and validates the
+filenames required by the selected upstream reader.
+Dfam 4.0 extraction needs the root file and the relevant consensus
+components. Missing uncurated components must not be treated as evidence
+that a taxon has no uncurated entries.

@@ -27,3 +27,6 @@ Third-party components:
   modules/famdb/  —  FamDB (Dfam Consortium), released under CC0 1.0 (public
   domain dedication). It is bundled unmodified (aside from trimming build-only
   data and git history). See modules/famdb/NOTICE for details.
+
+  modules/famdb_v3/ — FamDB 3.0.0 query modules (Dfam Consortium), CC0 1.0.
+  See modules/famdb_v3/NOTICE and UPSTREAM_SHA256SUMS for provenance.

@@ -19,3 +19,6 @@ __pycache__/
 # ---- RepeatMasker / pipeline run outputs (should not be committed) ----
 *.cls.tsv
 *_tesorter.log
+
+# Build-only supplemental sequences from the upstream FamDB source tree
+/modules/famdb/Supplemental.embl

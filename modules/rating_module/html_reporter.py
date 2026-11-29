@@ -3,7 +3,7 @@ import os
 import json
 import argparse
 
-DEFAULT_VERSION = "1.0.2"
+DEFAULT_VERSION = "1.1.0"
 
 def generate_html(eval_json_path, merge_json_path, out_html_path, version=DEFAULT_VERSION):
     # 1. Load Data Safely
@@ -24,6 +24,21 @@ def generate_html(eval_json_path, merge_json_path, out_html_path, version=DEFAUL
     # 2. Extract Global Stats
     total_seqs = merge_data.get("Total_Sequences", 0)
     tools = list(eval_data.keys())
+    tool_labels = {tool: ('Dfam uncurated' if tool == 'Dfam' else tool) for tool in tools}
+    buffer_note = ('<p class="text-sm text-gray-500 mb-4">Diagnostic profiles count parent families; '
+                   'derived buffers inherit their parent tags and are counted separately in the pool summary.</p>'
+                   if merge_data.get('Derived_DB', {}).get('Dfam', 0) else '')
+
+    diagnosis_note = ''
+    if not tools:
+        diagnosis_note = ('<p class="mb-6 text-gray-600 dark:text-gray-300">'
+                          'Public-library summary only. No families were diagnosed in this run. '
+                          'Confidence scores and repair tags were not calculated.</p>')
+    elif not any(data.get('1_Confidence_Index', {}).get('Total_Count', 0)
+                 for data in eval_data.values()):
+        diagnosis_note = ('<p class="mb-6 text-gray-600 dark:text-gray-300">'
+                          'No retained families were available for diagnosis. '
+                          'Zero-valued profiles describe an empty diagnosis set.</p>')
 
     # Helper function to extract specific TE stats safely
     def get_te_stat(tool_data, te_class, metric):
@@ -70,16 +85,17 @@ def generate_html(eval_json_path, merge_json_path, out_html_path, version=DEFAUL
                     <p class="text-gray-500 dark:text-gray-400 mt-2 text-lg">Automated diagnostics, standardization, and quality assessment of Repeat Libraries.</p>
                 </div>
                 <button id="themeToggle" class="px-4 py-2 bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200 rounded-full font-semibold shadow-sm hover:shadow transition-shadow">
-                    🌙 Dark Mode
+                    Dark Mode
                 </button>
             </header>
 
+            {diagnosis_note}
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
                 <div class="card bg-blue-50 border border-blue-100 dark:bg-blue-900/20 dark:border-blue-800/50">
                     <h2 class="text-lg font-bold text-blue-800 dark:text-blue-300 mb-2">📊 Confidence Index Scoring</h2>
                     <div class="text-sm text-blue-900 dark:text-blue-200 space-y-2">
                         <ul class="list-disc pl-5 space-y-1">
-                            <li><strong>Track A (Domain Evidence):</strong> Perfect &mdash; both sides confident &amp; identical at sf (+3), Asymmetric &mdash; at least one side sf=Unknown, no refutation possible (+2), Fuzzy &mdash; sf-level disagreement or unilateral rescue (+1), Missed detection (-1), Major class conflict (-2).</li>
+                            <li><strong>Track A (TEsorter Classification):</strong> When known classes agree, compatible superfamilies (exact or parent–child) score +3, an unresolved TEsorter superfamily scores +2, and a conflicting or newly assigned superfamily scores +1. An Unknown source class receiving a known class scores -1. A different TEsorter class for a known source class scores -2.</li>
                             <li><strong>Track B (Structural Heuristics):</strong> Valid short SINE/MITEs (+0.5), Truncated elements (0), Unknown/Unverified (0).</li>
                         </ul>
                         <div class="mt-3 p-3 bg-white/60 dark:bg-black/20 rounded shadow-sm space-y-2 border border-blue-200 dark:border-blue-700/50">
@@ -94,18 +110,22 @@ def generate_html(eval_json_path, merge_json_path, out_html_path, version=DEFAUL
                     <h2 class="text-lg font-bold text-green-800 dark:text-green-300 mb-2">🛠️ Active Repair Tags Definition</h2>
                     <div class="text-sm text-green-900 dark:text-green-200 grid grid-cols-1 sm:grid-cols-2 gap-x-4">
                         <ul class="list-disc pl-5 space-y-1">
-                            <li><strong>Confirmed:</strong> Domain evidence perfectly matches prediction or completes a subclass.</li>
-                            <li><strong>Corrected:</strong> Major conflict overridden by strong domain evidence.</li>
-                            <li><strong>Recovered:</strong> Originally "Unknown", successfully identified via domain.</li>
+                            <li><strong>Confirmed:</strong> TEsorter supports the same TE class; the superfamily may be updated.</li>
+                            <li><strong>Corrected:</strong> The original TE class is replaced by a conflicting TEsorter classification.</li>
+                            <li><strong>Recovered:</strong> Originally "Unknown", assigned a class by TEsorter.</li>
                         </ul>
                         <ul class="list-disc pl-5 space-y-1">
-                            <li><strong>Exempted:</strong> Valid short structural TEs lacking domains (e.g., SINE < 1kb).</li>
-                            <li><strong>Unverified:</strong> No domain detected; retained as-is. Covers both normal-length elements lacking a domain and short (&lt; 1 kb) truncated copies of autonomous classes (LTR/LINE/DNA/RC/PLE), whose absent domain is expected and not penalized.</li>
+                            <li><strong>Exempted:</strong> Short structural TEs without a usable TEsorter classification (e.g., SINE < 1kb).</li>
+                            <li><strong>Unverified:</strong> No usable TEsorter classification; retained as-is. Covers both normal-length elements lacking a domain and short (&lt; 1 kb) truncated copies of autonomous classes (LTR/LINE/DNA/RC/PLE), whose absent domain is expected and not penalized.</li>
                         </ul>
                     </div>
                 </div>
             </div>
 
+            <p class="text-sm text-gray-500 dark:text-gray-400 mb-6">
+                TEsorter classifications may come from HMM domains or pass-2 nucleotide similarity.
+                Diagnostic tags describe the applied repair rules, not independent proof of biological classification.
+            </p>
             <h2 class="text-2xl font-semibold mb-4 text-gray-800 dark:text-gray-100 border-l-4 border-indigo-500 pl-3">1. Global Pool Summary</h2>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
                 <div class="card bg-gradient-to-br from-indigo-500 to-purple-600 border-0 text-white flex flex-col justify-center items-center shadow-lg">
@@ -119,16 +139,17 @@ def generate_html(eval_json_path, merge_json_path, out_html_path, version=DEFAUL
             </div>
     """
 
-    # Section 2: De Novo Diagnostics (Only if tools exist)
+    # Section 2: Diagnostic profiles (de novo and Dfam uncurated)
     if tools:
         html_content += f"""
             <h2 class="text-2xl font-semibold mb-4 text-gray-800 dark:text-gray-100 border-l-4 border-indigo-500 pl-3">2. Active Repair & Tag Distribution</h2>
+            {buffer_note}
             <div class="card bg-white dark:bg-gray-800 border dark:border-gray-700 mb-10">
-                <h3 class="text-md font-medium text-gray-500 dark:text-gray-400 mb-4">Cross-Software Diagnostic Tags</h3>
+                <h3 class="text-md font-medium text-gray-500 dark:text-gray-400 mb-4">Diagnostic Tags by Source</h3>
                 <div id="tagsBarChart" style="width: 100%; height: 350px;"></div>
             </div>
             
-            <h2 class="text-2xl font-semibold mb-4 text-gray-800 dark:text-gray-100 border-l-4 border-indigo-500 pl-3">3. Tool-Specific Quality Profiling</h2>
+            <h2 class="text-2xl font-semibold mb-4 text-gray-800 dark:text-gray-100 border-l-4 border-indigo-500 pl-3">3. Quality Profiles by Source</h2>
         """
         
         target_classes = ['LTR', 'LINE', 'SINE', 'DNA', 'Unknown']
@@ -159,7 +180,7 @@ def generate_html(eval_json_path, merge_json_path, out_html_path, version=DEFAUL
             html_content += f"""
             <div class="mb-12 bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
                 <div class="bg-gray-50 dark:bg-gray-900/50 px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-                    <h3 class="text-xl font-bold text-gray-800 dark:text-gray-100">{tool} Performance Profile</h3>
+                    <h3 class="text-xl font-bold text-gray-800 dark:text-gray-100">{tool_labels[tool]} Performance Profile</h3>
                 </div>
                 
                 <div class="p-6">
@@ -216,6 +237,8 @@ def generate_html(eval_json_path, merge_json_path, out_html_path, version=DEFAUL
             const mergeData = {json.dumps(merge_data)};
             const evalData = {json.dumps(eval_data)};
             const tools = {json.dumps(tools)};
+            const toolLabels = {json.dumps(tool_labels)};
+            const diagnosticCounts = {{...(mergeData.Denovo_DB || {{}}), ...(mergeData.Diagnosed_DB || {{}})}};
 
             let pieChart, tagsChart;
             const radarCharts = {{}};
@@ -240,6 +263,19 @@ def generate_html(eval_json_path, merge_json_path, out_html_path, version=DEFAUL
                         }}
                     }}
                     
+                    if (mergeData.Diagnosed_DB) {{
+                        for (const [key, val] of Object.entries(mergeData.Diagnosed_DB)) {{
+                            const sum = Object.values(val).reduce((a, b) => a + b, 0);
+                            const label = key === 'Dfam' ? 'Dfam uncurated (diagnosed families)' : key + ' (diagnosed)';
+                            if (sum > 0) pieData.push({{name: label, value: sum}});
+                        }}
+                    }}
+                    if (mergeData.Derived_DB) {{
+                        for (const [key, val] of Object.entries(mergeData.Derived_DB)) {{
+                            if (val > 0) pieData.push({{name: key + ' (derived buffers)', value: val}});
+                        }}
+                    }}
+
                     pieChart.setOption({{
                         textStyle: {{ color: textColor }},
                         tooltip: {{ trigger: 'item' }},
@@ -264,7 +300,7 @@ def generate_html(eval_json_path, merge_json_path, out_html_path, version=DEFAUL
                         type: 'bar',
                         stack: 'total',
                         emphasis: {{ focus: 'series' }},
-                        data: tools.map(tool => mergeData.Denovo_DB[tool][tag] || 0)
+                        data: tools.map(tool => (diagnosticCounts[tool] || {{}})[tag] || 0)
                     }}));
 
                     tagsChart.setOption({{
@@ -273,7 +309,7 @@ def generate_html(eval_json_path, merge_json_path, out_html_path, version=DEFAUL
                         legend: {{ data: tags, bottom: 0, textStyle: {{ color: textColor }} }},
                         grid: {{ left: '3%', right: '4%', bottom: '10%', containLabel: true }},
                         xAxis: {{ type: 'value', splitLine: {{ lineStyle: {{ color: isDark ? '#374151' : '#e5e7eb' }} }} }},
-                        yAxis: {{ type: 'category', data: tools }},
+                        yAxis: {{ type: 'category', data: tools.map(tool => toolLabels[tool] || tool) }},
                         color: ['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#cbd5e1'],
                         series: seriesData
                     }});
@@ -339,7 +375,7 @@ def generate_html(eval_json_path, merge_json_path, out_html_path, version=DEFAUL
                                         stats.TrackB_Trunc_Exempt_0 || 0,
                                         stats.TrackB_Unknown_0 || 0
                                     ],
-                                    name: tool
+                                    name: toolLabels[tool] || tool
                                 }}]
                             }}]
                         }});
@@ -356,12 +392,13 @@ def generate_html(eval_json_path, merge_json_path, out_html_path, version=DEFAUL
                 htmlEl.classList.add('dark');
             }}
 
+            themeBtn.textContent = htmlEl.classList.contains('dark') ? 'Light Mode' : 'Dark Mode';
             initCharts(htmlEl.classList.contains('dark'));
 
             themeBtn.addEventListener('click', () => {{
                 htmlEl.classList.toggle('dark');
                 const isDark = htmlEl.classList.contains('dark');
-                themeBtn.innerHTML = isDark ? '☀️ Light Mode' : '🌙 Dark Mode';
+                themeBtn.textContent = isDark ? 'Light Mode' : 'Dark Mode';
                 initCharts(isDark); // Re-init charts to update colors smoothly
             }});
 

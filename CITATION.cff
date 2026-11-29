@@ -2,20 +2,17 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it using the metadata from this file."
 title: "RepLibBuilder: Automated construction, evaluation, and refinement of species-specific repeat libraries"
 abstract: >-
-  RepLibBuilder (RLB) is a two-step pipeline that rescues, standardizes, diagnoses, and
-  condenses transposable element (TE) libraries. It merges public databases (Repbase, Dfam)
-  with de novo predictions (HiTE, EDTA, RepeatModeler2) and applies a dual-engine diagnostic
-  system (TEsorter protein-domain evidence combined with structural heuristics) to score
-  candidate sequences, repair misclassifications, and produce a high-fidelity, non-redundant
-  library for genome masking and comparative analysis.
+  RepLibBuilder integrates transposable element libraries from Repbase, Dfam, HiTE,
+  EDTA and RepeatModeler2. It standardizes classification labels, diagnoses eligible
+  records with TEsorter and reduces sequence redundancy for genome annotation.
 type: software
 authors:
   - family-names: Xiang
     given-names: Yunpeng
     orcid: "https://orcid.org/0009-0004-3877-7517"
     affiliation: "School of Life Science, Southwest University, Chongqing, China"
-version: 1.0.2
-date-released: "2026-07-24"
+version: 1.1.0
+date-released: "2026-11-29"
 license: MIT
 url: "https://github.com/Xiang-Yunpeng/RepLibBuilder"
 repository-code: "https://github.com/Xiang-Yunpeng/RepLibBuilder"
@@ -24,9 +21,6 @@ identifiers:
   - type: doi
     value: 10.5281/zenodo.21473020
     description: Concept DOI (resolves to all versions)
-  - type: doi
-    value: 10.5281/zenodo.22038152
-    description: DOI for version 1.0.2
 keywords:
   - bioinformatics
   - genomics

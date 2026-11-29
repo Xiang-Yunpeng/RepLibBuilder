@@ -68,6 +68,7 @@ def run_tesorter(fasta_file, outdir, threads, db, prefix):
         "-db", db,
         "-p", str(threads),
         "-pre", prefix,
+        "-fw",  # Scan the current input even when the output prefix already exists.
         "-tmp", tmp_dir
     ]
     
